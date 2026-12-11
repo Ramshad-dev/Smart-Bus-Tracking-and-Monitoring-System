@@ -9,6 +9,7 @@ plugins {
 
 android {
     namespace = "com.example.faceapp"
+    // Compile against Flutter's SDK (required by plugins); target is Android 12 (API 31).
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -23,7 +24,8 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26
-        targetSdk = flutter.targetSdkVersion
+        // Redmi 9 Power / Android 12
+        targetSdk = 31
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
