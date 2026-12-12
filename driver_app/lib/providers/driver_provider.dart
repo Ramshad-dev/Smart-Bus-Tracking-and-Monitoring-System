@@ -1,25 +1,68 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../models/bus_route_model.dart';
+import '../services/attendance_service.dart';
+import '../services/tracking_service.dart';
 
 class DriverProvider extends ChangeNotifier {
   String _name = '';
   String _busNumber = '';
+  String _busName = '';
+  String _busStatus = '';
+  int _studentLimit = 0;
+  int _currentStrength = 0;
   String _route = '';
   String _email = '';
   String _phone = '';
   String _status = '';
   String _assignedBusId = '';
   bool _isLoading = false;
+  bool _isStartingTrip = false;
+  String? _tripError;
+  List<BusStop> _morningStops = [];
+  List<BusStop> _eveningStops = [];
 
   String get name => _name;
   String get busNumber => _busNumber;
+  String get busName => _busName;
+  String get busStatus => _busStatus;
+  int get studentLimit => _studentLimit;
+  int get currentStrength => _currentStrength;
   String get route => _route;
   String get email => _email;
   String get phone => _phone;
   String get status => _status;
   String get assignedBusId => _assignedBusId;
   bool get isLoading => _isLoading;
+  bool get isStartingTrip => _isStartingTrip;
+  String? get tripError => _tripError;
+  List<BusStop> get morningStops => _morningStops;
+  List<BusStop> get eveningStops => _eveningStops;
+
+  /// Attendance is split into a morning and an evening shift, matching the
+  /// shift value the admin web reads from the attendance documents.
+  String get currentShift => AttendanceService.currentShift();
+
+  List<BusStop> get currentStops =>
+      currentShift == 'morning' ? _morningStops : _eveningStops;
+
+  /// Human readable route for the current shift, e.g. "Stop A → Stop B".
+  String get currentRouteLabel {
+    final stops = currentStops;
+    if (stops.isNotEmpty) {
+      return stops.map((stop) => stop.name).join(' → ');
+    }
+    if (_route.isNotEmpty) return _route;
+    return 'No Route Assigned';
+  }
+
+  bool get isTripActive =>
+      TrackingService.instance.isRunning &&
+      TrackingService.instance.activeBusId == _assignedBusId;
 
   Future<void> fetchDriverData() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -32,7 +75,8 @@ class DriverProvider extends ChangeNotifier {
       debugPrint("Fetching driver data for UID: ${user.uid} at drivers/${user.uid}");
       DocumentSnapshot? driverDoc;
 
-      final docById = await FirebaseFirestore.instance.collection('drivers').doc(user.uid).get();
+      final docById =
+          await FirebaseFirestore.instance.collection('drivers').doc(user.uid).get();
       if (docById.exists) {
         driverDoc = docById;
       } else {
@@ -64,18 +108,35 @@ class DriverProvider extends ChangeNotifier {
         _phone = data['phone']?.toString() ?? 'No Phone';
         _status = data['status']?.toString() ?? 'Unknown Status';
         _assignedBusId = data['assigned_bus_id']?.toString() ?? '';
-        
+
         if (_assignedBusId.isNotEmpty) {
           try {
             final busDoc = await FirebaseFirestore.instance
                 .collection('buses')
                 .doc(_assignedBusId)
                 .get();
-                
+
             if (busDoc.exists && busDoc.data() != null) {
               final busData = busDoc.data()!;
               _busNumber = busData['bus_number']?.toString() ?? 'No Bus Assigned';
-              _route = busData['name']?.toString() ?? busData['route_name']?.toString() ?? 'No Route Assigned';
+              _busName = busData['name']?.toString() ?? '';
+              _busStatus = busData['status']?.toString() ?? 'inactive';
+              _studentLimit =
+                  int.tryParse(busData['student_limit']?.toString() ?? '') ?? 0;
+              _currentStrength =
+                  int.tryParse(busData['current_strength']?.toString() ?? '') ?? 0;
+              _route = _busName.isNotEmpty ? _busName : 'No Route Assigned';
+
+              // Routes live in buses/{busId}/routes/{morning|evening}.
+              final routesSnap = await busDoc.reference.collection('routes').get();
+              for (final routeDoc in routesSnap.docs) {
+                final route = BusRoute.fromMap(routeDoc.id, routeDoc.data());
+                if (route.type == 'morning') {
+                  _morningStops = route.stops;
+                } else if (route.type == 'evening') {
+                  _eveningStops = route.stops;
+                }
+              }
             } else {
               _busNumber = 'Bus Not Found';
               _route = 'Route Not Found';
@@ -105,14 +166,59 @@ class DriverProvider extends ChangeNotifier {
     }
   }
 
+  /// Starts publishing the driver's GPS position so the admin dashboard can
+  /// show the live bus location, and clears any stale "on bus" list from a
+  /// previous session.
+  Future<bool> startTrip() async {
+    if (_assignedBusId.isEmpty) {
+      _tripError = 'No bus is assigned to this driver.';
+      notifyListeners();
+      return false;
+    }
+
+    _isStartingTrip = true;
+    _tripError = null;
+    notifyListeners();
+
+    try {
+      await AttendanceService.clearLiveAttendance(_assignedBusId);
+      await TrackingService.instance.start(_assignedBusId);
+      _busStatus = 'active';
+      return true;
+    } catch (e) {
+      _tripError = 'Could not start live tracking: $e';
+      return false;
+    } finally {
+      _isStartingTrip = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> endTrip() async {
+    await TrackingService.instance.stop();
+    // The admin "Live Students (On Bus)" panel reads this node, so clear it
+    // when the trip ends instead of leaving the last shift on screen.
+    await AttendanceService.clearLiveAttendance(_assignedBusId);
+    _busStatus = 'inactive';
+    notifyListeners();
+  }
+
   void clearData() {
+    unawaited(TrackingService.instance.stop());
     _name = '';
     _busNumber = '';
+    _busName = '';
+    _busStatus = '';
+    _studentLimit = 0;
+    _currentStrength = 0;
     _route = '';
     _email = '';
     _phone = '';
     _status = '';
     _assignedBusId = '';
+    _morningStops = [];
+    _eveningStops = [];
+    _tripError = null;
     notifyListeners();
   }
 }

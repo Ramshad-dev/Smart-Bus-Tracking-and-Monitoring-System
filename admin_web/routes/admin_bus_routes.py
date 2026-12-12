@@ -170,15 +170,15 @@ def api_buses():
 def api_bus_tracking(bus_id):
     rtdb = current_app.config["rtdb"]
 
-    tracking_ref = rtdb.child("buses").child(str(bus_id)).child("tracking")
-    data = tracking_ref.get()
+    bus_ref = rtdb.child("buses").child(str(bus_id))
+    bus_data = bus_ref.get() or {}
 
+    data = bus_data.get("tracking") or {}
     if not data:
         return jsonify({"error": "Tracking not found"}), 404
 
     # Attendance is stored under RTDB per-bus.
-    attendance_ref = rtdb.child("buses").child(str(bus_id)).child("attendance")
-    attendance_data = attendance_ref.get() or {}
+    attendance_data = bus_data.get("attendance") or {}
 
     return jsonify(
         {
@@ -186,6 +186,8 @@ def api_bus_tracking(bus_id):
             "longitude": data.get("longitude", 0),
             "speed": data.get("speed", 0),
             "last_updated": data.get("last_updated", 0),
+            "status": bus_data.get("status", "inactive"),
+            "last_seen": bus_data.get("last_seen", 0),
             "attendance": attendance_data,
         }
     )

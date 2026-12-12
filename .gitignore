@@ -34,3 +34,4 @@ Thumbs.db
 
 # Local backups
 backup.zip
+database.rules.backup.*.json

@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/student_model.dart';
-import '../models/attendance_model.dart';
+import '../services/attendance_service.dart';
 import '../services/location_service.dart';
 import '../services/mail_service.dart';
 
@@ -32,37 +31,34 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   Future<void> _markAttendance() async {
-    // Capture time immediately — before any async work
-    final now = DateTime.now();
-    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final studentName = widget.student.name;
     final parentEmail = widget.student.parentEmail;
-    final studentId = widget.student.studentId;
     final driverUid = FirebaseAuth.instance.currentUser?.uid ?? '';
 
     try {
-      Position? position = await _locationService.getCurrentLocation();
-      final address = position != null
-          ? await _locationService.getAddressFromCoordinates(
-              position.latitude, position.longitude)
-          : 'Location unavailable';
+      // Location is helpful but must not block attendance if GPS is off.
+      Position? position;
+      var address = 'Location unavailable';
+      try {
+        position = await _locationService.getCurrentLocation();
+        if (position != null) {
+          address = await _locationService.getAddressFromCoordinates(
+              position.latitude, position.longitude);
+        }
+      } catch (e) {
+        debugPrint('[Attendance] Location unavailable: $e');
+      }
 
       if (mounted) setState(() { _locationAddress = address; });
 
-      // Fire-and-forget: screen may already be popped, so don't await
-      final docRef = FirebaseFirestore.instance.collection('attendance').doc();
-      docRef.set({
-        'id': docRef.id,
-        'studentId': studentId,
-        'studentName': studentName,
-        'driverUid': driverUid,
-        'timestamp': Timestamp.now(),
-        'locationAddress': address,
-        'location': position != null
-            ? GeoPoint(position.latitude, position.longitude)
-            : null,
-        'status': 'present',
-      });
+      // Saves the date/shift documents the admin attendance page reads and the
+      // live on-bus snapshot the admin dashboard reads.
+      await AttendanceService.markPresent(
+        student: widget.student,
+        driverUid: driverUid,
+        position: position,
+        address: address,
+      );
 
       // Mail also fire-and-forget — context-free
       MailService.sendDepartureAlert(
@@ -71,10 +67,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         stopName: address,
       );
 
-      if (mounted) setState(() { _isMarking = false; });
+      if (mounted) setState(() { _isMarking = false; _errorMessage = null; });
     } catch (e) {
       debugPrint('[Attendance] Error: $e');
-      if (mounted) setState(() { _isMarking = false; });
+      if (mounted) {
+        setState(() {
+          _isMarking = false;
+          _errorMessage = e.toString();
+        });
+      }
     }
   }
 
@@ -145,7 +146,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               child: CircleAvatar(
                                 radius: 60,
                                 backgroundColor: Colors.white.withOpacity(0.2),
-                                backgroundImage: widget.student.getProfileImage() as ImageProvider?,
+                                backgroundImage: widget.student.getProfileImage(),
                                 child: widget.student.getProfileImage() == null
                                     ? const Icon(Icons.person, size: 70, color: Colors.white70)
                                     : null,
@@ -248,9 +249,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   SizedBox(
                     height: 55,
                     child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(context, _locationAddress);
-                      },
+                      onPressed: _isMarking
+                          ? null
+                          : () {
+                              // Only report success so the camera does not add a
+                              // student whose attendance write failed.
+                              Navigator.pop(
+                                context,
+                                _errorMessage == null ? _locationAddress : null,
+                              );
+                            },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white.withOpacity(0.15),
                         foregroundColor: Colors.white,

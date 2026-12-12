@@ -13,7 +13,11 @@ import '../services/face_recognition_service.dart';
 import 'attendance_screen.dart';
 
 class CameraScreen extends StatefulWidget {
-  const CameraScreen({super.key});
+  /// Only students assigned to this bus are loaded, matching the roster the
+  /// admin web shows for the bus.
+  final String busId;
+
+  const CameraScreen({super.key, this.busId = ''});
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -43,9 +47,6 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
   Size _screenSize = Size.zero;
 
   List<StudentModel> _students = [];
-  Rect? _faceBoundingBox;
-  Size? _imageSize;
-  InputImageRotation? _imageRotation;
   String _scanStatus = "Scanning for faces...";
   late AnimationController _shakeController;
   bool _isMatch = false;
@@ -66,11 +67,27 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
 
   Future<void> _fetchStudents() async {
     try {
-      final snapshot = await FirebaseFirestore.instance.collection('students').get();
+      // Match the admin's roster: only active students assigned to this bus.
+      Query query = FirebaseFirestore.instance.collection('students');
+      if (widget.busId.isNotEmpty) {
+        query = query.where('bus_id', isEqualTo: widget.busId);
+      }
+
+      final snapshot = await query.get();
+      final students = snapshot.docs
+          .map((doc) => StudentModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
+          .where((student) =>
+              student.name.isNotEmpty &&
+              student.embedding.isNotEmpty &&
+              student.isActive &&
+              (widget.busId.isEmpty || student.busId == widget.busId))
+          .toList();
+
       setState(() {
-        _students = snapshot.docs.map((doc) => StudentModel.fromMap(doc.id, doc.data())).toList();
+        _students = students;
       });
-      debugPrint("Fetched ${_students.length} students from Firestore.");
+      debugPrint(
+          "Fetched ${_students.length} students for bus '${widget.busId}' from Firestore.");
     } catch (e) {
       debugPrint("Error fetching students: $e");
     }
@@ -167,9 +184,6 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
 
         if (!mounted || _isEndingSession) return;
         setState(() {
-          _faceBoundingBox = face.boundingBox;
-          _imageSize = imageSize;
-          _imageRotation = imageRotation;
           _isFaceCentered = isCentered;
         });
 
@@ -209,7 +223,6 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
       } else {
         if (mounted && !_isEndingSession) {
           setState(() {
-            _faceBoundingBox = null;
             _isFaceCentered = false;
             if (!_isShowingResult) {
               _scanStatus = "Scanning for faces...";
@@ -237,7 +250,6 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
       _isShowingResult = false;
       _isMatch = false;
       _isFaceCentered = false;
-      _faceBoundingBox = null;
       _scanStatus = "Scanning for faces...";
     });
     // Guard: only start if the stream is not already running
@@ -302,11 +314,14 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
             matchedStudent != null;
 
         if (isGoodMatch) {
+          // Flow analysis cannot promote a nullable assigned in a loop, so pin
+          // the confirmed match once here.
+          final StudentModel student = matchedStudent;
           // Multi-frame confirmation: require 2 consecutive frames for same student
-          if (_lastMatchedStudentId == matchedStudent!.studentId) {
+          if (_lastMatchedStudentId == student.studentId) {
             _consecutiveMatchCount++;
           } else {
-            _lastMatchedStudentId = matchedStudent.studentId;
+            _lastMatchedStudentId = student.studentId;
             _consecutiveMatchCount = 1;
           }
 
@@ -314,6 +329,21 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
             // Confirmed match!
             _consecutiveMatchCount = 0;
             _lastMatchedStudentId = null;
+
+            final alreadyMarked = _markedInSession.any(
+                (entry) => (entry['student'] as StudentModel).studentId == student.studentId);
+            if (alreadyMarked) {
+              if (mounted) {
+                setState(() => _scanStatus = "${student.name} is already marked");
+              }
+              Future.delayed(const Duration(seconds: 2), () {
+                if (mounted) {
+                  setState(() => _scanStatus = "Scanning for faces...");
+                }
+              });
+              return;
+            }
+
             _cameraController?.stopImageStream();
             setState(() {
               _scanStatus = "Matched! Marking attendance...";
@@ -323,11 +353,14 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
             _shakeController.forward(from: 0);
             await Future.delayed(const Duration(milliseconds: 800));
             if (mounted) {
-              final stopAddress = await Navigator.push(context, zoomRoute(AttendanceScreen(student: matchedStudent)));
-              if (!_markedInSession.any((s) => (s['student'] as StudentModel).studentId == matchedStudent!.studentId)) {
+              final stopAddress = await Navigator.push(context, zoomRoute(AttendanceScreen(student: student)));
+              if (stopAddress is String &&
+                  !_markedInSession.any((s) =>
+                      (s['student'] as StudentModel).studentId ==
+                      student.studentId)) {
                 _markedInSession.add({
-                  'student': matchedStudent,
-                  'stop': (stopAddress is String && stopAddress.isNotEmpty) ? stopAddress : 'Unknown location',
+                  'student': student,
+                  'stop': stopAddress.isNotEmpty ? stopAddress : 'Unknown location',
                 });
               }
               _restartScanning();
@@ -643,7 +676,7 @@ class _CameraScreenState extends State<CameraScreen> with SingleTickerProviderSt
                                         CircleAvatar(
                                           radius: 16,
                                           backgroundColor: Colors.white.withOpacity(0.12),
-                                          backgroundImage: student.getProfileImage() as ImageProvider?,
+                                          backgroundImage: student.getProfileImage(),
                                           child: student.getProfileImage() == null
                                               ? const Icon(Icons.person, size: 18, color: Colors.white70)
                                               : null,

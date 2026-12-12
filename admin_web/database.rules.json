@@ -1,0 +1,12 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "buses": {
+      ".read": "auth != null",
+      "$busId": {
+        ".write": "auth != null && (auth.token.role === 'driver' || auth.token.role === 'admin')"
+      }
+    }
+  }
+}

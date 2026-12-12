@@ -14,6 +14,7 @@ dependencies:
   firebase_core: ^3.15.2
   firebase_auth: ^5.0.0
   cloud_firestore: ^5.6.12
+  firebase_database: ^11.3.6
   firebase_storage: ^12.3.6
 
   # Functionality
@@ -27,6 +28,7 @@ dependencies:
   permission_handler: ^11.3.1
   animations: ^2.1.1
   http: ^1.2.0
+  intl: ^0.20.2
   mailer: ^7.1.0
 
 flutter:

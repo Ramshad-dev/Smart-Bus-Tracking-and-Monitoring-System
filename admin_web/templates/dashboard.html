@@ -71,13 +71,20 @@
         return Number.isFinite(n) ? n : 0;
     }
 
-    function renderTracking({ latitude, longitude, speed, last_updated }, labelText) {
+    function formatTimestamp(value) {
+        const ms = safeNumber(value);
+        if (!ms) return "";
+        const date = new Date(ms);
+        return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString();
+    }
+
+    function renderTracking({ latitude, longitude, speed, last_updated, status }, labelText) {
         const lat = safeNumber(latitude);
         const lng = safeNumber(longitude);
 
         if (lat === 0 || lng === 0) {
             setStatus("No location yet for the selected bus.");
-            return;
+            return false;
         }
 
         const latlng = [lat, lng];
@@ -89,12 +96,15 @@
             marker = L.marker(latlng, { icon: busPointerIcon }).addTo(map);
         }
 
-        const speedText = speed ? ` | Speed: ${speed}` : "";
-        const updatedText = last_updated ? ` | Updated: ${last_updated}` : "";
-        const popupText = `${labelText}${speedText}${updatedText}`;
+        const speedText = speed ? ` | Speed: ${speed} km/h` : "";
+        const updated = formatTimestamp(last_updated);
+        const updatedText = updated ? ` | Updated: ${updated}` : "";
+        const statusText = status ? ` | ${String(status).toUpperCase()}` : "";
+        const popupText = `${labelText}${statusText}${speedText}${updatedText}`;
 
         marker.bindPopup(popupText).openPopup();
         map.setView(latlng, 15);
+        return true;
     }
 
     function valueLooksPresent(value) {
@@ -189,12 +199,20 @@
     async function updateSelectedBusTracking(busId, labelText) {
         try {
             const tracking = await fetchTracking(busId);
-            renderTracking(
-                tracking,
-                labelText
-            );
+            const located = renderTracking(tracking, labelText);
             renderAttendance(tracking.attendance);
-            setStatus("Live tracking is updating...");
+
+            if (!located) return; // renderTracking already explained the gap.
+
+            const status = String(tracking.status || "").toLowerCase();
+            const updated = formatTimestamp(tracking.last_updated);
+            if (status === "active") {
+                setStatus(`Bus is live${updated ? ` (last update ${updated})` : ""}.`);
+            } else {
+                setStatus(
+                    `Bus is inactive - no trip running${updated ? ` (last seen ${updated})` : ""}.`
+                );
+            }
         } catch (err) {
             console.error(err);
             setStatus("Failed to load tracking data. Please try again.");
@@ -265,7 +283,10 @@
                 trackingInterval = null;
             }
 
-            marker = null;
+            if (marker) {
+                map.removeLayer(marker);
+                marker = null;
+            }
             if (!busId) {
                 map.setView([safeCollegeLat, safeCollegeLng], 13);
                 setStatus("Choose a bus to view its latest RTDB tracking location.");

@@ -178,7 +178,17 @@ python set_roles.py <USER_UID> admin
 
 Get the UID from Firebase Console → Authentication → Users.
 
-### 5. Run the admin portal
+### 5. Deploy the Realtime Database rules
+
+`database.rules.json` contains the rules used by the driver app and admin
+dashboard (authenticated reads; only drivers/admins can write bus tracking and
+attendance). The project does not use the Firebase CLI, so deploy them with:
+
+```powershell
+python deploy_rules.py
+```
+
+### 6. Run the admin portal
 
 ```powershell
 python app.py

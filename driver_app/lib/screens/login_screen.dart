@@ -2,11 +2,9 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../utils/page_transitions.dart';
 import '../widgets/animated_button.dart';
 import 'home_screen.dart';
 import 'parent_dashboard_screen.dart';
-import 'package:animations/animations.dart';
 import 'package:provider/provider.dart';
 import '../providers/parent_provider.dart';
 
@@ -122,13 +120,15 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         errorMessage = e.message ?? errorMessage;
       }
-      
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(errorMessage),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
