@@ -2,84 +2,123 @@
 
 {% block content %}
 <h2>Attendance</h2>
+<p class="page-subtitle">Daily records written by the driver app, split by shift.</p>
 
-<form method="GET" action="/admin/attendance" class="detail-card" style="margin-bottom: 16px;">
-    <div class="form-group">
-        <label for="attendance_date">Select Date</label>
-        <input id="attendance_date" type="date" name="date" value="{{ selected_date }}" required>
-    </div>
+<form method="GET" action="/admin/attendance" class="toolbar">
+    <label for="attendance_date">Select Date</label>
+    <input id="attendance_date" type="date" name="date" class="filter-select" value="{{ selected_date }}" required>
     <button type="submit" class="update-btn">Load Attendance</button>
 </form>
 
-<div class="detail-card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <h3 style="margin:0;">Records for {{ selected_date }}</h3>
-        <span class="status-badge active">Total: {{ total_count }}</span>
+<div class="stats">
+    <div class="stat-card">
+        <div class="stat-icon">📋</div>
+        <div>
+            <h3>Total Records</h3>
+            <p>{{ total_count }}</p>
+        </div>
     </div>
-
-    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-        <span class="status-badge active">Morning: {{ morning_count }}</span>
-        <span class="status-badge inactive">Evening: {{ evening_count }}</span>
+    <div class="stat-card">
+        <div class="stat-icon green">🌅</div>
+        <div>
+            <h3>Morning</h3>
+            <p>{{ morning_count }}</p>
+        </div>
     </div>
-
-    {% if morning_rows %}
-    <h4 style="margin:0 0 8px 0;">Morning Attendance</h4>
-    <div style="overflow-x:auto; margin-bottom:14px;">
-        <table style="width:100%; border-collapse:collapse;">
-            <thead>
-                <tr style="text-align:left; background:#f3f4f6;">
-                    <th style="padding:10px;">Student</th>
-                    <th style="padding:10px;">Admission No</th>
-                    <th style="padding:10px;">Bus</th>
-                    <th style="padding:10px;">Status</th>
-                    <th style="padding:10px;">Marked At</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in morning_rows %}
-                <tr style="border-bottom:1px solid #e5e7eb;">
-                    <td style="padding:10px;">{{ row.student_name }}</td>
-                    <td style="padding:10px;">{{ row.admission_number }}</td>
-                    <td style="padding:10px;">{{ row.bus_no }}</td>
-                    <td style="padding:10px;">{{ row.status }}</td>
-                    <td style="padding:10px;">{{ row.marked_at }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="stat-card">
+        <div class="stat-icon amber">🌇</div>
+        <div>
+            <h3>Evening</h3>
+            <p>{{ evening_count }}</p>
+        </div>
     </div>
-    {% else %}
-    <p class="muted" style="margin:0 0 12px 0;">No morning attendance records found for this date.</p>
-    {% endif %}
-
-    {% if evening_rows %}
-    <h4 style="margin:0 0 8px 0;">Evening Attendance</h4>
-    <div style="overflow-x:auto;">
-        <table style="width:100%; border-collapse:collapse;">
-            <thead>
-                <tr style="text-align:left; background:#f3f4f6;">
-                    <th style="padding:10px;">Student</th>
-                    <th style="padding:10px;">Admission No</th>
-                    <th style="padding:10px;">Bus</th>
-                    <th style="padding:10px;">Status</th>
-                    <th style="padding:10px;">Marked At</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in evening_rows %}
-                <tr style="border-bottom:1px solid #e5e7eb;">
-                    <td style="padding:10px;">{{ row.student_name }}</td>
-                    <td style="padding:10px;">{{ row.admission_number }}</td>
-                    <td style="padding:10px;">{{ row.bus_no }}</td>
-                    <td style="padding:10px;">{{ row.status }}</td>
-                    <td style="padding:10px;">{{ row.marked_at }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% else %}
-    <p class="muted" style="margin:0;">No evening attendance records found for this date.</p>
-    {% endif %}
 </div>
+
+<div class="toolbar">
+    <input type="search" id="attendanceSearch" class="search-input"
+           placeholder="Search by student, admission number or bus...">
+</div>
+
+{% macro attendance_table(rows, table_id) %}
+<div class="table-wrap" style="margin-bottom: 20px;">
+    <table class="bus-table" id="{{ table_id }}">
+        <thead>
+            <tr>
+                <th>Student</th>
+                <th>Admission No</th>
+                <th>Bus</th>
+                <th>Status</th>
+                <th>Marked At</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <td><div class="cell-title">{{ row.student_name }}</div></td>
+                <td>{{ row.admission_number }}</td>
+                <td>{{ row.bus_no }}</td>
+                <td>
+                    <span class="badge {{ 'badge-success' if 'present' in row.status|lower else 'badge-warning' }}">
+                        {{ row.status }}
+                    </span>
+                </td>
+                <td class="muted">{{ row.marked_at }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endmacro %}
+
+{% if morning_rows %}
+<h3 class="section-title">🌅 Morning Attendance</h3>
+{{ attendance_table(morning_rows, "morningTable") }}
+{% else %}
+<div class="empty-state" style="margin-bottom: 20px;">
+    <span class="icon">🌅</span>
+    <strong>No morning attendance.</strong>
+    Nothing has been marked for the morning shift on {{ selected_date }}.
+</div>
+{% endif %}
+
+{% if evening_rows %}
+<h3 class="section-title">🌇 Evening Attendance</h3>
+{{ attendance_table(evening_rows, "eveningTable") }}
+{% else %}
+<div class="empty-state">
+    <span class="icon">🌇</span>
+    <strong>No evening attendance.</strong>
+    Nothing has been marked for the evening shift on {{ selected_date }}.
+</div>
+{% endif %}
+
+<div class="empty-state" id="attendanceEmpty" style="display:none;">
+    <span class="icon">🔍</span>
+    <strong>No matching records.</strong>
+    Try a different student name or admission number.
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const tables = ["#morningTable", "#eveningTable"]
+            .map(sel => document.querySelector(sel))
+            .filter(Boolean);
+
+        tables.forEach(table => window.bindTableSearch("#attendanceSearch", table));
+
+        document.getElementById("attendanceSearch").addEventListener("input", function () {
+            let anyVisible = false;
+            tables.forEach(table => {
+                Array.from(table.querySelectorAll("tbody tr")).forEach(row => {
+                    if (row.style.display !== "none") anyVisible = true;
+                });
+            });
+            document.getElementById("attendanceEmpty").style.display =
+                (tables.length > 0 && !anyVisible) ? "" : "none";
+        });
+    });
+</script>
 {% endblock %}

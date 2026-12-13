@@ -36,6 +36,7 @@ def set_college_location():
         return render_template(
             "config.html",
             college={"name": name, "latitude": latitude, "longitude": longitude},
+            saved=True,
         )
 
     # GET

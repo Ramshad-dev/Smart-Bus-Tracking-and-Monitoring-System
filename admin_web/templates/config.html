@@ -2,33 +2,41 @@
 
 {% block content %}
 
-<h2>Settings</h2>
+<h2>Config</h2>
+<p class="page-subtitle">Where the college is — the map reference used for routes and live tracking.</p>
 
+{% if saved %}
+<div class="alert alert-success" id="saveAlert">✅ College location saved successfully.</div>
+{% endif %}
 
+<div class="detail-card">
+    <h3>📍 Set College Location</h3>
+    <p class="muted">Click anywhere on the map to drop the pin, then save.</p>
 
-<h3>Set College Location</h3>
+    <form method="POST" id="collegeForm">
+        <div class="form-group">
+            <label for="collegeName">College Name</label>
+            <input type="text" id="collegeName" name="name"
+                   value="{{ college.name if college else '' }}" required>
+        </div>
 
-<form method="POST">
+        <!-- Hidden inputs -->
+        <input type="hidden" name="latitude" id="latitude">
+        <input type="hidden" name="longitude" id="longitude">
 
-    <label>College Name</label>
-    <input type="text" name="name" value="{{ college.name if college else '' }}" required>
+        <div id="map" style="margin-top: 4px;"></div>
 
-    <!-- Hidden inputs -->
-    <input type="hidden" name="latitude" id="latitude">
-    <input type="hidden" name="longitude" id="longitude">
-    
-    <!-- Map -->
-    <div id="map" style="height: 400px; margin-top: 10px;"></div>
+        <p id="coords" class="muted" style="margin: 10px 0 16px;">Click on map to select location</p>
 
-    <p id="coords">Click on map to select location</p>
+        <button type="submit" class="update-btn">Save Location</button>
+    </form>
+</div>
 
-    <button type="submit">Save Location</button>
-
-</form>
+{% endblock %}
 
 {% block scripts %}
 <script>
-    let map = L.map('map').setView([10.8505, 76.2711], 7); // Kerala default
+    const map = L.map('map').setView([10.8505, 76.2711], 7); // Kerala default
 
     // OpenStreetMap tiles
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -36,25 +44,28 @@
     }).addTo(map);
 
     let marker;
-        
+
+    function setCoords(lat, lng) {
+        document.getElementById("latitude").value = lat;
+        document.getElementById("longitude").value = lng;
+        document.getElementById("coords").innerText =
+            `Selected: ${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+    }
+
     document.addEventListener("DOMContentLoaded", function () {
         loadCollegeLocation();
+
+        const alertEl = document.getElementById("saveAlert");
+        if (alertEl) window.toastSuccess("College location saved.");
     });
 
     // Click event
-    map.on('click', function(e) {
+    map.on('click', function (e) {
         const lat = e.latlng.lat;
         const lng = e.latlng.lng;
 
-        // Update hidden inputs
-        document.getElementById("latitude").value = lat;
-        document.getElementById("longitude").value = lng;
+        setCoords(lat, lng);
 
-        // Show coordinates
-        document.getElementById("coords").innerText = 
-            `Selected: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-
-        // Move marker
         if (marker) {
             marker.setLatLng(e.latlng);
         } else {
@@ -62,38 +73,31 @@
         }
     });
 
-async function loadCollegeLocation() {
-    try {
-        const res = await fetch("/api/college-location");
-        const data = await res.json();
+    async function loadCollegeLocation() {
+        try {
+            const res = await fetch("/api/college-location");
+            const data = await res.json();
 
-        console.log("College location:", data);
+            if (!data.latitude || !data.longitude) return;
 
-        if (!data.latitude || !data.longitude) return;
+            const lat = data.latitude;
+            const lng = data.longitude;
 
-        const lat = data.latitude;
-        const lng = data.longitude;
+            // Move map
+            map.setView([lat, lng], 15);
 
-        // Move map
-        map.setView([lat, lng], 15);
+            // Add marker
+            marker = L.marker([lat, lng]).addTo(map);
 
-        // Add marker
-        marker = L.marker([lat, lng]).addTo(map);
+            // Fill hidden inputs
+            setCoords(lat, lng);
 
-        // Fill hidden inputs
-        document.getElementById("latitude").value = lat;
-        document.getElementById("longitude").value = lng;
-
-        // Show text
-        document.getElementById("coords").innerText =
-            `Selected: ${lat}, ${lng}`;
-
-    } catch (err) {
-        console.error("Error loading location:", err);
+            if (data.name && !document.getElementById("collegeName").value) {
+                document.getElementById("collegeName").value = data.name;
+            }
+        } catch (err) {
+            console.error("Error loading location:", err);
+        }
     }
-}
-
 </script>
-{% endblock %}
-
 {% endblock %}

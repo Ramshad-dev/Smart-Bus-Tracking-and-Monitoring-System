@@ -3,77 +3,105 @@
 {% block content %}
 
 <h2>Add Student</h2>
+<p class="page-subtitle">Enrol a student, pick their routes, and create their login credentials.</p>
 
-<form method="POST" 
-action="/admin/students/add" 
-enctype="multipart/form-data"
-class="form-card">
+<form method="POST"
+      action="/admin/students/add"
+      enctype="multipart/form-data"
+      class="form-card">
 
-    <label>Full Name</label>
-    <input type="text" name="name" required>
+    <h3>👤 Student Details</h3>
 
-    <label>Admission Number</label>
-    <input type="text" name="admission_number" required>
+    <div class="form-group">
+        <label for="studentName">Full Name</label>
+        <input type="text" id="studentName" name="name" required>
+    </div>
 
-    <select name="bus_id" id="busSelect" onchange="loadStops()" required>
-        <option value="">-- Select Bus --</option>
-    </select>
+    <div class="form-group">
+        <label for="admissionNumber">Admission Number</label>
+        <input type="text" id="admissionNumber" name="admission_number" required>
+    </div>
+
+    <div class="form-group">
+        <label for="busSelect">Assigned Bus</label>
+        <select name="bus_id" id="busSelect" onchange="loadStops()" required>
+            <option value="">-- Select Bus --</option>
+        </select>
+    </div>
 
     <input type="hidden" name="bus_no" id="busNumberInput">
-    <h3>Transport Routes</h3>
 
-    <p id="totalFee">Total Fee: ₹0</p>
+    <h3>🚌 Transport Routes</h3>
+
+    <p id="totalFee" class="alert alert-info" style="margin-bottom: 0;">Total Fee: ₹0</p>
+
     <!-- MORNING -->
-    <label>
-        <input type="checkbox" id="morningCheck" onchange="toggleRoute('morning')">
-        Morning Route
-    </label>
-
-    <select name="morning_stop" id="morningStop" onchange="updateTotal()" disabled>
-        <option value="">Select Morning Stop</option>
-    </select>
-
-    <br><br>
+    <div class="form-group">
+        <label>
+            <input type="checkbox" id="morningCheck" onchange="toggleRoute('morning')"
+                   style="width: auto; margin-right: 6px;">
+            Morning Route
+        </label>
+        <select name="morning_stop" id="morningStop" onchange="updateTotal()" disabled>
+            <option value="">Select Morning Stop</option>
+        </select>
+    </div>
 
     <!-- EVENING -->
-    <label>
-        <input type="checkbox" id="eveningCheck" onchange="toggleRoute('evening')">
-        Evening Route
-    </label>
+    <div class="form-group">
+        <label>
+            <input type="checkbox" id="eveningCheck" onchange="toggleRoute('evening')"
+                   style="width: auto; margin-right: 6px;">
+            Evening Route
+        </label>
+        <select name="evening_stop" id="eveningStop" onchange="updateTotal()" disabled>
+            <option value="">Select Evening Stop</option>
+        </select>
+    </div>
 
-    <select name="evening_stop" id="eveningStop" onchange="updateTotal()" disabled>
-        <option value="">Select Evening Stop</option>
-    </select>
+    <div class="form-group">
+        <label for="phoneNumber">Student Phone Number</label>
+        <input type="text" id="phoneNumber" name="phone_number">
+    </div>
 
-    <label>Student Phone Number</label>
-    <input type="text" name="phone_number">
-
-    <label>Parent Phone Number</label>
-    <input type="text" name="parent_phone_number">
+    <div class="form-group">
+        <label for="parentPhoneNumber">Parent Phone Number</label>
+        <input type="text" id="parentPhoneNumber" name="parent_phone_number">
+    </div>
 
     <hr>
 
     <!-- STUDENT LOGIN -->
-    <h3>Student Login</h3>
+    <h3>🔐 Student Login</h3>
 
-    <label>Student Email</label>
-    <input type="email" name="student_email" required>
+    <div class="form-group">
+        <label for="studentEmail">Student Email</label>
+        <input type="email" id="studentEmail" name="student_email" required>
+    </div>
 
-    <label>Student Password</label>
-    <input type="password" name="student_password" required>
+    <div class="form-group">
+        <label for="studentPassword">Student Password</label>
+        <input type="password" id="studentPassword" name="student_password" required>
+    </div>
 
     <!-- PARENT LOGIN -->
-    <h3>Parent Login</h3>
+    <h3>👪 Parent Login</h3>
+    <p class="muted" style="margin-top: -6px;">Parents sign in with these credentials in the app.</p>
 
-    <label>Parent Email</label>
-    <input type="email" name="parent_email" required>
+    <div class="form-group">
+        <label for="parentEmail">Parent Email</label>
+        <input type="email" id="parentEmail" name="parent_email" required>
+    </div>
 
-    <label>Parent Password</label>
-    <input type="password" name="parent_password" required>
+    <div class="form-group">
+        <label for="parentPassword">Parent Password</label>
+        <input type="password" id="parentPassword" name="parent_password" required>
+    </div>
 
     <hr>
 
-    <label>Student Photo</label>
+    <h3>📷 Student Photo</h3>
+    <p class="muted" style="margin-top: -6px;">Used for face recognition on the bus.</p>
 
     <div class="photo-toggle">
         <button type="button" onclick="showUpload()">📁 Upload</button>
@@ -89,7 +117,7 @@ class="form-card">
     <div id="cameraSection" style="display:none;">
         <video id="video" width="250" autoplay></video>
         <br>
-        <button type="button" onclick="capturePhoto()">Capture</button>
+        <button type="button" onclick="capturePhoto()" class="btn-ghost" style="margin-top:8px;">Capture</button>
         <canvas id="canvas" style="display:none;"></canvas>
 
         <input type="file" name="photo" id="fileFromCamera" style="display:none;">
@@ -98,6 +126,8 @@ class="form-card">
     <button type="submit">Add Student</button>
 
 </form>
+
+{% endblock %}
 
 {% block scripts %}
 <script>
@@ -118,7 +148,7 @@ function showCamera() {
     document.getElementById("uploadInput").value = "";
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("Camera not supported by your browser.");
+        window.toastError("Camera not supported by your browser.");
         return;
     }
 
@@ -128,7 +158,7 @@ function showCamera() {
             document.getElementById("video").srcObject = stream;
         })
         .catch(err => {
-            alert("Camera access failed: " + err.message);
+            window.toastError("Camera access failed: " + err.message);
         });
 }
 
@@ -148,7 +178,7 @@ function capturePhoto() {
         dataTransfer.items.add(new File([blob], "captured.png", { type: "image/png" }));
         fileInput.files = dataTransfer.files;
 
-        alert("Photo captured!");
+        window.toastSuccess("Photo captured!");
         stopCamera();
     }, "image/png");
 }
@@ -189,17 +219,14 @@ async function loadBuses() {
 
     } catch (err) {
         console.error("Error loading buses:", err);
+        window.toastError("Could not load buses.");
     }
 }
 
 function loadStops() {
     const busId = document.getElementById("busSelect").value;
 
-    console.log("Selected Bus ID:", busId);
-
     const bus = buses.find(b => String(b.id) === String(busId));
-
-    console.log("Matched Bus:", bus);
 
     if (!bus) return;
 
@@ -227,6 +254,10 @@ function loadStops() {
             opt.textContent = `${stop.name} (₹${stop.fee})`;
             eveningSelect.appendChild(opt);
         });
+    }
+
+    if (!bus.routes || (!bus.routes.morning && !bus.routes.evening)) {
+        window.toastInfo("This bus has no routes yet — add them from Manage Bus.");
     }
 }
 </script>
@@ -266,6 +297,4 @@ document.getElementById("busSelect").addEventListener("change", function () {
     document.getElementById("busNumberInput").value = busNumber;
 });
 </script>
-{% endblock %}
-
 {% endblock %}

@@ -2,86 +2,112 @@
 
 {% block content %}
 <h2>Manage Drivers</h2>
+<p class="page-subtitle">Add drivers, review their status, and unassign them from buses.</p>
 
-<div class="detail-card" style="margin-bottom: 18px;">
+<div class="detail-card" style="margin-bottom: 22px;">
     <h3>➕ Add New Driver</h3>
+    <p class="muted">New drivers get a Firebase login with the <strong>driver</strong> role.</p>
 
     <div class="form-group">
-        <label>Driver Name</label>
-        <input type="text" id="driverName" class="input" placeholder="Driver Name" required>
+        <label for="driverName">Driver Name</label>
+        <input type="text" id="driverName" placeholder="Driver Name" required>
     </div>
 
     <div class="form-group">
-        <label>Driver Phone</label>
-        <input type="text" id="driverPhone" class="input" placeholder="Phone Number" required>
+        <label for="driverPhone">Driver Phone</label>
+        <input type="text" id="driverPhone" placeholder="Phone Number" required>
     </div>
 
     <div class="form-group">
-        <label>Driver Email</label>
-        <input type="email" id="driverEmail" class="input" placeholder="Email" required>
+        <label for="driverEmail">Driver Email</label>
+        <input type="email" id="driverEmail" placeholder="Email" required>
     </div>
 
     <div class="form-group">
-        <label>Driver Password</label>
-        <input type="password" id="driverPassword" class="input" placeholder="Password" required>
+        <label for="driverPassword">Driver Password</label>
+        <input type="password" id="driverPassword" placeholder="Password" required>
     </div>
 
     <button class="primary-btn" onclick="addDriverFromPage()">Add Driver</button>
 </div>
 
-<table class="bus-table">
-    <thead>
-        <tr>
-            <th>Name</th>
-            <th>Phone</th>
-            <th>Email</th>
-            <th>Status</th>
-            <th>Assigned Bus</th>
-            <th>Actions</th>
-        </tr>
-    </thead>
-    <tbody id="driversTableBody">
-        <tr>
-            <td colspan="6">Loading...</td>
-        </tr>
-    </tbody>
-</table>
+<div class="toolbar">
+    <input type="search" id="driverSearch" class="search-input" placeholder="Search by name, phone or email...">
+</div>
+
+<div class="table-wrap">
+    <table class="bus-table" id="driverTable">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Phone</th>
+                <th>Email</th>
+                <th>Status</th>
+                <th>Assigned Bus</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="driversTableBody">
+            <tr data-search-row="static">
+                <td colspan="6" class="muted">Loading drivers...</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="empty-state" id="driverEmpty" style="display:none;">
+    <span class="icon">🔍</span>
+    <strong>No matching drivers.</strong>
+    Try a different name, phone or email.
+</div>
+
 {% endblock %}
 
 {% block scripts %}
 <script>
+    function driverRow(d) {
+        const statusClass = d.status === "assigned" ? "assigned" : (d.status === "available" ? "available" : "neutral");
+        const busLabel = d.assigned_bus_number || (d.assigned_bus_id ? d.assigned_bus_id : "—");
+
+        const actions = [];
+        if (d.assigned_bus_id) {
+            actions.push(`<button class="delete-btn" onclick="unassignDriverFromBus('${d.id}')">Unassign</button>`);
+        }
+        actions.push(`<button class="delete-btn" onclick="deleteDriver('${d.id}')">Delete</button>`);
+
+        return `
+            <tr>
+                <td><div class="cell-title">${window.escapeHtml(d.name || "—")}</div></td>
+                <td>${window.escapeHtml(d.phone || "—")}</td>
+                <td>${window.escapeHtml(d.email || "—")}</td>
+                <td><span class="badge badge-${statusClass}">${window.escapeHtml(d.status || "unknown")}</span></td>
+                <td>${window.escapeHtml(busLabel)}</td>
+                <td style="white-space:nowrap;">${actions.join(" ")}</td>
+            </tr>
+        `;
+    }
+
+    function refreshDriverEmptyState() {
+        const table = document.getElementById("driverTable");
+        const empty = document.getElementById("driverEmpty");
+        const query = (document.getElementById("driverSearch").value || "").trim().toLowerCase();
+        const rows = Array.from(table.querySelectorAll("tbody tr"));
+        const dataRows = rows.filter(row => row.dataset.searchRow !== "static");
+        const visible = dataRows.some(row => row.style.display !== "none");
+        empty.style.display = (dataRows.length > 0 && !visible) ? "" : "none";
+    }
+
     function renderDrivers(drivers) {
         const tbody = document.getElementById("driversTableBody");
         if (!tbody) return;
 
         if (!drivers || drivers.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6">No drivers found.</td></tr>`;
+            tbody.innerHTML = `<tr data-search-row="static"><td colspan="6" class="muted">No drivers found yet — add one above.</td></tr>`;
             return;
         }
 
-        tbody.innerHTML = drivers.map(d => `
-            <tr>
-                <td>${d.name || ""}</td>
-                <td>${d.phone || ""}</td>
-                <td>${d.email || ""}</td>
-                <td>${d.status || ""}</td>
-                <td>${d.assigned_bus_number || ""}</td>
-                <td>
-                    ${d.assigned_bus_id ? `
-                        <button class="delete-btn"
-                                onclick="unassignDriverFromBus('${d.assigned_bus_id}')"
-                                style="cursor:pointer; margin-right: 8px;">
-                            Unassign
-                        </button>
-                    ` : ``}
-                    <button class="delete-btn"
-                            onclick="deleteDriver('${d.id}')"
-                            style="cursor:pointer;">
-                        Delete
-                    </button>
-                </td>
-            </tr>
-        `).join("");
+        tbody.innerHTML = drivers.map(driverRow).join("");
+        refreshDriverEmptyState();
     }
 
     function loadDrivers() {
@@ -91,18 +117,20 @@
             .catch(err => {
                 console.error("Error loading drivers:", err);
                 const tbody = document.getElementById("driversTableBody");
-                if (tbody) tbody.innerHTML = `<tr><td colspan="6">Failed to load drivers.</td></tr>`;
+                if (tbody) {
+                    tbody.innerHTML = `<tr data-search-row="static"><td colspan="6" class="muted">Failed to load drivers. Refresh to try again.</td></tr>`;
+                }
             });
     }
 
     function addDriverFromPage() {
-        const name = document.getElementById("driverName").value;
-        const phone = document.getElementById("driverPhone").value;
-        const email = document.getElementById("driverEmail").value;
+        const name = document.getElementById("driverName").value.trim();
+        const phone = document.getElementById("driverPhone").value.trim();
+        const email = document.getElementById("driverEmail").value.trim();
         const password = document.getElementById("driverPassword").value;
 
         if (!name || !phone || !email || !password) {
-            alert("Please fill all fields.");
+            window.showToast("Please fill all fields.", "warning");
             return;
         }
 
@@ -114,15 +142,18 @@
         .then(res => res.json())
         .then(data => {
             if (data.error) {
-                alert(data.error);
+                window.toastError(data.error);
                 return;
             }
-            alert(data.message || "Driver added successfully");
+            window.toastSuccess(data.message || "Driver added successfully");
+            ["driverName", "driverPhone", "driverEmail", "driverPassword"].forEach(id => {
+                document.getElementById(id).value = "";
+            });
             loadDrivers();
         })
         .catch(err => {
             console.error("Error adding driver:", err);
-            alert("Failed to add driver.");
+            window.toastError("Failed to add driver.");
         });
     }
 
@@ -136,15 +167,15 @@
         .then(res => res.json())
         .then(data => {
             if (data.error) {
-                alert(data.error);
+                window.toastError(data.error);
                 return;
             }
-            alert(data.message || "Driver deleted successfully");
+            window.toastSuccess(data.message || "Driver deleted successfully");
             loadDrivers();
         })
         .catch(err => {
             console.error("Error deleting driver:", err);
-            alert("Failed to delete driver.");
+            window.toastError("Failed to delete driver.");
         });
     }
 
@@ -157,21 +188,22 @@
         .then(res => res.json())
         .then(data => {
             if (data.error) {
-                alert(data.error);
+                window.toastError(data.error);
                 return;
             }
-            alert(data.message || "Driver unassigned successfully");
+            window.toastSuccess(data.message || "Driver unassigned successfully");
             loadDrivers();
         })
         .catch(err => {
             console.error("Error unassigning driver:", err);
-            alert("Failed to unassign driver.");
+            window.toastError("Failed to unassign driver.");
         });
     }
 
     document.addEventListener("DOMContentLoaded", () => {
         loadDrivers();
+        window.bindTableSearch("#driverSearch", "#driverTable");
+        document.getElementById("driverSearch").addEventListener("input", refreshDriverEmptyState);
     });
 </script>
 {% endblock %}
-

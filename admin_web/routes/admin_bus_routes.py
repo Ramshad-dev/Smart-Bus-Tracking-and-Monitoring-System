@@ -141,25 +141,41 @@ def add_bus():
 @firebase_required(admin=True)
 def api_buses():
     db = current_app.config["db"]
+    rtdb = current_app.config["rtdb"]
+
+    # One RTDB read gives every bus its live status/location snapshot.
+    rtdb_buses = rtdb.child("buses").get() or {}
+
     buses_ref = db.collection("buses").stream()
 
     buses = []
     for doc in buses_ref:
         data = doc.to_dict()
-        
+
         # Fetch routes subcollection
         routes_data = {}
         routes_ref = db.collection("buses").document(doc.id).collection("routes").stream()
         for route_doc in routes_ref:
             routes_data[route_doc.id] = route_doc.to_dict()
-            
+
+        live = rtdb_buses.get(str(doc.id)) or {}
+        tracking = live.get("tracking") or {}
+        try:
+            lat = float(tracking.get("latitude") or 0)
+            lng = float(tracking.get("longitude") or 0)
+        except (TypeError, ValueError):
+            lat = lng = 0.0
+
         buses.append({
             "id": doc.id,
             "bus_number": data.get("bus_number"),
             "student_limit": data.get("student_limit"),
             "current_strength": data.get("current_strength"),
             "name": data.get("name", ""),
-            "routes": routes_data
+            "routes": routes_data,
+            "status": live.get("status") or data.get("status") or "inactive",
+            "last_seen": live.get("last_seen", 0),
+            "has_location": bool(lat and lng),
         })
 
     return jsonify(buses)
@@ -189,6 +205,9 @@ def api_bus_tracking(bus_id):
             "status": bus_data.get("status", "inactive"),
             "last_seen": bus_data.get("last_seen", 0),
             "attendance": attendance_data,
+            # Trip summary written by the driver app at start/end of session.
+            "summary": bus_data.get("summary") or {},
+            "current_shift": bus_data.get("current_shift") or "",
         }
     )
 

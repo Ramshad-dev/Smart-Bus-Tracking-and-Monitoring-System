@@ -1,35 +1,48 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Smart Bus Admin</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-
-    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
-    <!-- Leaflet Map CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    {# Leaflet must load before any content-block script runs (dashboard uses L at top level). #}
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
 </head>
 <body>
 
-    <div class="navbar">
-        <div class="logo">Smart Bus Admin</div>
+    <header class="navbar">
+        <a class="brand" href="/admin/dashboard">
+            <span class="brand-icon">🚌</span>
+            <span class="brand-text">Smart Bus <span>Admin</span></span>
+        </a>
 
-        <div class="nav-links">
-            <a href="/admin/dashboard">Dashboard</a>
-            <a href="/admin/buses">Buses</a>
-            <a href="/admin/students">Students</a>
-            <a href="/admin/attendance">Attendance</a>
-            <a href="{{ url_for('settings_bp.set_college_location') }}">Config</a>
+        <nav class="nav-links">
+            {% set path = request.path %}
+            <a href="/admin/dashboard"
+               class="{{ 'active' if path.startswith('/admin/dashboard') }}">Dashboard</a>
+            <a href="/admin/buses"
+               class="{{ 'active' if path.startswith('/admin/buses') and not path.startswith('/admin/buses/drivers') }}">Buses</a>
+            <a href="/admin/buses/drivers"
+               class="{{ 'active' if path.startswith('/admin/buses/drivers') }}">Drivers</a>
+            <a href="/admin/students"
+               class="{{ 'active' if path.startswith('/admin/students') }}">Students</a>
+            <a href="/admin/attendance"
+               class="{{ 'active' if path.startswith('/admin/attendance') }}">Attendance</a>
+            <a href="{{ url_for('settings_bp.set_college_location') }}"
+               class="{{ 'active' if path.startswith('/admin/settings') }}">Config</a>
             <a href="/logout" class="logout-btn">Logout</a>
-        </div>
-    </div>
+        </nav>
+    </header>
 
-    <div class="container">
+    <main class="container">
         {% block content %}{% endblock %}
-    </div>
+    </main>
 
-    <!-- Leaflet JS -->
-    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-{% block scripts %}{% endblock %}
+    <script src="{{ url_for('static', filename='admin.js') }}"></script>
+
+    {% block scripts %}{% endblock %}
 </body>
 </html>

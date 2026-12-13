@@ -3,55 +3,102 @@
 {% block content %}
 
 <h2>Dashboard</h2>
+<p class="page-subtitle">Live fleet tracking and on-bus attendance in one place.</p>
 
 <div class="stats">
     <div class="stat-card">
-        <h3>Total Buses</h3>
-        <p>{{ total_buses }}</p>
+        <div class="stat-icon">🚌</div>
+        <div>
+            <h3>Total Buses</h3>
+            <p>{{ total_buses }}</p>
+            <span class="stat-hint">In the fleet</span>
+        </div>
     </div>
 
     <div class="stat-card">
-        <h3>Total Students</h3>
-        <p>{{ total_students }}</p>
+        <div class="stat-icon green">🎓</div>
+        <div>
+            <h3>Total Students</h3>
+            <p>{{ total_students }}</p>
+            <span class="stat-hint">Enrolled riders</span>
+        </div>
     </div>
 
     <div class="stat-card">
-        <h3>Today's Attendance</h3>
-        <p>{{ today_attendance }}</p>
+        <div class="stat-icon amber">✅</div>
+        <div>
+            <h3>Today's Attendance</h3>
+            <p>{{ today_attendance }}</p>
+            <span class="stat-hint">Marked today</span>
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-icon green">📡</div>
+        <div>
+            <h3>Buses Live</h3>
+            <p id="liveBusCount">–</p>
+            <span class="stat-hint">Trip running now</span>
+        </div>
     </div>
 </div>
 
-<h3>Live Bus Location</h3>
-
-<div class="live-bus-controls">
-    <div class="form-row">
-        <label for="liveBusSelect">Select Bus</label>
-        <select id="liveBusSelect">
-            <option value="">Loading buses...</option>
-        </select>
+<div class="section">
+    <div class="section-head">
+        <h3 class="section-title">📍 Live Bus Location</h3>
+        <button type="button" class="btn-ghost" id="refreshBtn" onclick="refreshTrackingNow()">
+            ↻ Refresh now
+        </button>
     </div>
-    <div id="trackingStatus" class="muted">
-        Choose a bus to view its latest RTDB tracking location.
+
+    <div class="live-bus-controls">
+        <div class="form-row">
+            <label for="liveBusSelect">Select Bus</label>
+            <select id="liveBusSelect">
+                <option value="">Loading buses...</option>
+            </select>
+            <span id="trackingStatus" class="badge badge-neutral">Loading buses…</span>
+            <span class="refresh-hint">Auto-refreshes every 5s</span>
+        </div>
+    </div>
+
+    <!-- Used by JS to center the map (config/college_location) -->
+    <div id="collegeLocation"
+         data-lat="{{ college_lat }}"
+         data-lng="{{ college_lng }}"
+         style="display:none;"></div>
+
+    <div class="map-wrap">
+        <div id="map"></div>
+
+        <div id="mapInfo" class="map-info" hidden>
+            <div class="map-info-row"><span>Speed</span><strong id="infoSpeed">–</strong></div>
+            <div class="map-info-row"><span>Updated</span><strong id="infoUpdated">–</strong></div>
+            <div class="map-info-row"><span>Status</span><strong id="infoStatus">–</strong></div>
+        </div>
     </div>
 </div>
 
-<!-- Used by JS to center the map (config/college_location) -->
-<div id="collegeLocation"
-     data-lat="{{ college_lat }}"
-     data-lng="{{ college_lng }}"
-     style="display:none;"></div>
-
-<div id="map"></div>
-
-<h3>Live Students (On Bus)</h3>
-<div id="attendancePanel" class="muted students-panel">
-    No bus selected yet.
+<div class="section">
+    <div class="section-head">
+        <h3 class="section-title">🎓 Live Students (On Bus)</h3>
+        <span id="studentCount" class="badge badge-neutral">0 on board</span>
+    </div>
+    <div class="card" style="padding: 16px 18px;">
+        <div id="attendancePanel" class="muted students-panel">Choose a bus to see who is on board.</div>
+    </div>
 </div>
 
+{% endblock %}
+
+{% block scripts %}
 <script>
     let map = null;
     let marker = null;
     let trackingInterval = null;
+    let followMarker = true;      // stop re-centering once the user pans away
+    let currentLabel = "";
+    let currentBusId = "";
 
     const busPointerIcon = L.divIcon({
         className: "bus-pointer-icon",
@@ -61,9 +108,11 @@
         popupAnchor: [0, -10],
     });
 
-    function setStatus(text) {
+    function setStatus(html, kind) {
         const el = document.getElementById("trackingStatus");
-        if (el) el.textContent = text;
+        if (!el) return;
+        el.innerHTML = html;
+        el.className = "badge " + (kind ? "badge-" + kind : "badge-neutral");
     }
 
     function safeNumber(v) {
@@ -71,39 +120,106 @@
         return Number.isFinite(n) ? n : 0;
     }
 
-    function formatTimestamp(value) {
-        const ms = safeNumber(value);
-        if (!ms) return "";
-        const date = new Date(ms);
-        return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString();
+    // Accepts epoch ms, epoch seconds, "2026-12-12 11:47:51", ISO strings.
+    function parseTime(value) {
+        if (value === null || value === undefined || value === "") return null;
+
+        if (typeof value === "number") {
+            if (!Number.isFinite(value) || value <= 0) return null;
+            const ms = value < 1e12 ? value * 1000 : value;
+            const d = new Date(ms);
+            return Number.isNaN(d.getTime()) ? null : d;
+        }
+
+        if (typeof value === "string") {
+            const s = value.trim();
+            if (!s || s === "0") return null;
+            // "2026-12-12 11:47:51" is not ISO — make it parseable as local time.
+            const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)
+                ? s.replace(" ", "T")
+                : s;
+            const d = new Date(normalized);
+            return Number.isNaN(d.getTime()) ? null : d;
+        }
+
+        return null;
     }
 
-    function renderTracking({ latitude, longitude, speed, last_updated, status }, labelText) {
-        const lat = safeNumber(latitude);
-        const lng = safeNumber(longitude);
+    function formatTimestamp(value) {
+        const d = parseTime(value);
+        if (!d) return "";
+        return d.toLocaleString([], {
+            day: "2-digit", month: "short",
+            hour: "2-digit", minute: "2-digit",
+        });
+    }
+
+    function relativeTime(value) {
+        const d = parseTime(value);
+        if (!d) return "";
+        const diffSec = Math.round((Date.now() - d.getTime()) / 1000);
+        if (diffSec < 0) return "just now";
+        if (diffSec < 60) return `${diffSec}s ago`;
+        const min = Math.floor(diffSec / 60);
+        if (min < 60) return `${min}m ago`;
+        const hr = Math.floor(min / 60);
+        if (hr < 24) return `${hr}h ago`;
+        return `${Math.floor(hr / 24)}d ago`;
+    }
+
+    function buildPopup(labelText, status, speed, lastUpdated) {
+        const parts = [window.escapeHtml(labelText)];
+        if (status) parts.push(String(status).toUpperCase());
+        if (speed) parts.push(`Speed: ${safeNumber(speed)} km/h`);
+        const updated = formatTimestamp(lastUpdated);
+        if (updated) parts.push(`Updated: ${updated}`);
+        return parts.join(" &middot; ");
+    }
+
+    function renderTracking(tracking, labelText, justSelected) {
+        const lat = safeNumber(tracking.latitude);
+        const lng = safeNumber(tracking.longitude);
 
         if (lat === 0 || lng === 0) {
-            setStatus("No location yet for the selected bus.");
+            setStatus("No location yet for this bus.", "warning");
+            document.getElementById("mapInfo").hidden = true;
             return false;
         }
 
         const latlng = [lat, lng];
+        const popupText = buildPopup(
+            labelText, tracking.status, tracking.speed, tracking.last_updated
+        );
 
         if (marker) {
             marker.setLatLng(latlng);
+            marker.setPopupContent(popupText);
         } else {
             // Create marker once with a pointer-style icon; then only move it.
             marker = L.marker(latlng, { icon: busPointerIcon }).addTo(map);
+            marker.bindPopup(popupText);
         }
 
-        const speedText = speed ? ` | Speed: ${speed} km/h` : "";
-        const updated = formatTimestamp(last_updated);
-        const updatedText = updated ? ` | Updated: ${updated}` : "";
-        const statusText = status ? ` | ${String(status).toUpperCase()}` : "";
-        const popupText = `${labelText}${statusText}${speedText}${updatedText}`;
+        if (justSelected) {
+            followMarker = true;
+            marker.openPopup();
+        }
 
-        marker.bindPopup(popupText).openPopup();
-        map.setView(latlng, 15);
+        // Only re-center when the user hasn't dragged the map away.
+        if (followMarker || justSelected) {
+            map.setView(latlng, Math.max(map.getZoom(), 14));
+        }
+
+        // Floating info card on the map.
+        const info = document.getElementById("mapInfo");
+        info.hidden = false;
+        document.getElementById("infoSpeed").textContent =
+            tracking.speed ? `${safeNumber(tracking.speed)} km/h` : "0 km/h";
+        const updated = relativeTime(tracking.last_updated);
+        document.getElementById("infoUpdated").textContent = updated || "–";
+        document.getElementById("infoStatus").textContent =
+            String(tracking.status || "unknown").toUpperCase();
+
         return true;
     }
 
@@ -134,12 +250,54 @@
         return true;
     }
 
-    function renderAttendance(attendance) {
+    function setStudentCount(n) {
+        const el = document.getElementById("studentCount");
+        if (!el) return;
+        el.textContent = `${n} on board`;
+        el.className = "badge " + (n > 0 ? "badge-success" : "badge-neutral");
+    }
+
+    function summaryChips(summary) {
+        if (!summary || typeof summary !== "object") return "";
+        const total = safeNumber(summary.total_students);
+        if (!total && !summary.present_count && !summary.absent_count) return "";
+
+        const chips = [];
+        if (summary.present_count !== undefined) {
+            chips.push(`<span class="summary-chip ok">✔ ${safeNumber(summary.present_count)} present</span>`);
+        }
+        if (summary.absent_count !== undefined) {
+            chips.push(`<span class="summary-chip bad">✖ ${safeNumber(summary.absent_count)} absent</span>`);
+        }
+        if (total) {
+            chips.push(`<span class="summary-chip">Σ ${total} students</span>`);
+        }
+        if (summary.shift) {
+            chips.push(`<span class="summary-chip">${window.escapeHtml(String(summary.shift))} shift</span>`);
+        }
+        if (summary.ended_at) {
+            chips.push(`<span class="summary-chip">ended ${window.escapeHtml(String(summary.ended_at))}</span>`);
+        }
+        return `<div class="attendance-summary">${chips.join("")}</div>`;
+    }
+
+    function renderAttendance(attendance, summary) {
         const panel = document.getElementById("attendancePanel");
         if (!panel) return;
 
         if (!attendance || (typeof attendance === "object" && Object.keys(attendance).length === 0)) {
-            panel.innerHTML = "No students marked yet.";
+            const chips = summaryChips(summary);
+            if (chips) {
+                // Session ended — attendance was cleared but the trip summary remains.
+                setStudentCount(safeNumber(summary.present_count));
+                panel.innerHTML = chips +
+                    '<div class="empty-state" style="margin-top:12px;"><span class="icon">✅</span>' +
+                    '<strong>Trip session finished.</strong>' +
+                    'The live list clears when the driver ends the trip; full records live on the Attendance page.</div>';
+                return;
+            }
+            setStudentCount(0);
+            panel.innerHTML = '<div class="empty-state"><span class="icon">🚏</span><strong>No students marked yet.</strong>Students appear here as the driver scans them.</div>';
             return;
         }
 
@@ -147,8 +305,10 @@
             ? attendance.map((v, i) => [String(i), v])
             : Object.entries(attendance);
 
-        const rows = entries
-            .filter(([, v]) => valueLooksPresent(v))
+        const present = entries.filter(([, v]) => valueLooksPresent(v));
+        setStudentCount(present.length);
+
+        const rows = present
             .slice(0, 200)
             .map(([key, v]) => {
                 const value = v && typeof v === "object" ? v : {};
@@ -166,7 +326,7 @@
                     value.state ||
                     value.marked ||
                     value.is_present ||
-                    "";
+                    "present";
 
                 const time =
                     value.time ||
@@ -175,17 +335,35 @@
                     value.lastUpdated ||
                     "";
 
-                const statusText = status !== "" ? ` - ${String(status)}` : "";
-                const timeText = time !== "" ? ` (${String(time)})` : "";
+                const statusText = String(status);
+                const badgeClass = statusText.toLowerCase().includes("absent")
+                    ? "badge-danger"
+                    : "badge-success";
 
-                return `<div style="padding: 8px 10px; background: rgba(255,255,255,0.75); border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 8px;">
-                    <div style="font-weight: 600;">${String(name)}</div>
-                    <div style="font-size: 13px; opacity: 0.8;">${statusText}${timeText}</div>
+                const parsed = parseTime(time);
+                const timeText = parsed
+                    ? `<div class="meta">⏱ ${window.escapeHtml(relativeTime(time))}</div>`
+                    : (time !== ""
+                        ? `<div class="meta">⏱ ${window.escapeHtml(String(time))}</div>`
+                        : "");
+
+                const admission = value.admission_number || value.admissionNumber;
+                const subline = admission
+                    ? `${timeText}<div class="meta">${window.escapeHtml(String(admission))}</div>`
+                    : timeText;
+
+                return `<div class="live-student">
+                    <div>
+                        <div class="name">${window.escapeHtml(String(name))}</div>
+                        ${subline}
+                    </div>
+                    <span class="badge ${badgeClass}">${window.escapeHtml(statusText)}</span>
                 </div>`;
             })
             .join("");
 
-        panel.innerHTML = rows;
+        panel.innerHTML = summaryChips(summary) + (rows ||
+            '<div class="empty-state"><span class="icon">🚏</span><strong>No students on board.</strong></div>');
     }
 
     async function fetchTracking(busId) {
@@ -196,35 +374,59 @@
         return res.json();
     }
 
-    async function updateSelectedBusTracking(busId, labelText) {
+    async function updateSelectedBusTracking(busId, labelText, justSelected) {
         try {
             const tracking = await fetchTracking(busId);
-            const located = renderTracking(tracking, labelText);
-            renderAttendance(tracking.attendance);
+            const located = renderTracking(tracking, labelText, Boolean(justSelected));
+            renderAttendance(tracking.attendance, tracking.summary);
 
             if (!located) return; // renderTracking already explained the gap.
 
             const status = String(tracking.status || "").toLowerCase();
-            const updated = formatTimestamp(tracking.last_updated);
+            const updated = relativeTime(tracking.last_updated || tracking.last_seen);
+
             if (status === "active") {
-                setStatus(`Bus is live${updated ? ` (last update ${updated})` : ""}.`);
+                const dot = '<span class="live-dot" aria-hidden="true"></span>';
+                setStatus(
+                    `${dot}Bus is live${updated ? ` · last update ${updated}` : ""}`,
+                    "success"
+                );
             } else {
                 setStatus(
-                    `Bus is inactive - no trip running${updated ? ` (last seen ${updated})` : ""}.`
+                    `Bus is inactive — no trip running${updated ? ` (last seen ${updated})` : ""}`,
+                    "danger"
                 );
             }
         } catch (err) {
             console.error(err);
-            setStatus("Failed to load tracking data. Please try again.");
+            setStatus("Failed to load tracking data.", "danger");
         }
+    }
+
+    function refreshTrackingNow() {
+        if (!currentBusId) {
+            window.showToast("Select a bus first.", "info");
+            return;
+        }
+        updateSelectedBusTracking(currentBusId, currentLabel, false)
+            .then(() => window.toastInfo("Tracking refreshed."));
+    }
+
+    function updateLiveBusCount(buses) {
+        const el = document.getElementById("liveBusCount");
+        if (!el) return;
+        const live = buses.filter(
+            b => String(b.status || "").toLowerCase() === "active"
+        ).length;
+        el.textContent = String(live);
     }
 
     async function loadBuses() {
         const select = document.getElementById("liveBusSelect");
-        const loadingOpt = select.querySelector("option");
-        setStatus("Loading buses...");
+        setStatus("Loading buses…", "info");
 
         const res = await fetch("/api/buses");
+        if (!res.ok) throw new Error("Failed to load buses");
         const buses = await res.json();
 
         // Clear options
@@ -233,19 +435,29 @@
         buses.forEach(bus => {
             const opt = document.createElement("option");
             opt.value = bus.id;
-            opt.textContent = `${bus.bus_number} - ${bus.name}`;
+            const live = String(bus.status || "").toLowerCase() === "active";
+            const dot = live ? "● " : "○ ";
+            opt.textContent = `${dot}${bus.bus_number} - ${bus.name}`;
             opt.dataset.busNumber = bus.bus_number;
             opt.dataset.busName = bus.name;
+            opt.dataset.hasLocation = bus.has_location ? "1" : "";
             select.appendChild(opt);
         });
 
-        setStatus("Select a bus to view its location.");
+        updateLiveBusCount(buses);
 
-        // Auto-select first bus (optional)
-        if (buses.length > 0) {
-            select.value = buses[0].id;
-            select.dispatchEvent(new Event("change"));
+        if (buses.length === 0) {
+            setStatus("No buses configured yet.", "warning");
+            return;
         }
+
+        // Prefer a bus that actually reports a location so the map is useful
+        // immediately; fall back to the first bus.
+        const withLocation = buses.find(b => b.has_location);
+        const preferred = withLocation || buses[0];
+
+        select.value = preferred.id;
+        select.dispatchEvent(new Event("change"));
     }
 
     document.addEventListener("DOMContentLoaded", function () {
@@ -261,6 +473,11 @@
             attribution: "© OpenStreetMap"
         }).addTo(map);
 
+        // Once the user drags the map, stop yanking it back on every poll.
+        map.on("dragstart", function () {
+            followMarker = false;
+        });
+
         // Mark configured college location for reference.
         L.circleMarker([safeCollegeLat, safeCollegeLng], {
             radius: 10,
@@ -270,9 +487,12 @@
             weight: 2,
         })
             .addTo(map)
-            .bindPopup("College");
+            .bindPopup(window.escapeHtml("{{ college_name }}"));
 
-        loadBuses();
+        loadBuses().catch(err => {
+            console.error(err);
+            setStatus("Failed to load buses.", "danger");
+        });
 
         const select = document.getElementById("liveBusSelect");
         select.addEventListener("change", async function () {
@@ -287,28 +507,37 @@
                 map.removeLayer(marker);
                 marker = null;
             }
+
+            followMarker = true;
+            currentBusId = busId;
+            const panel = document.getElementById("attendancePanel");
+
             if (!busId) {
+                currentLabel = "";
                 map.setView([safeCollegeLat, safeCollegeLng], 13);
-                setStatus("Choose a bus to view its latest RTDB tracking location.");
-                const panel = document.getElementById("attendancePanel");
-                if (panel) panel.innerHTML = "No bus selected yet.";
+                setStatus("Choose a bus to view its location.", "neutral");
+                document.getElementById("mapInfo").hidden = true;
+                setStudentCount(0);
+                if (panel) {
+                    panel.innerHTML = '<div class="empty-state"><span class="icon">🚏</span><strong>Choose a bus.</strong>Select a bus to see its live students.</div>';
+                }
                 return;
             }
 
             const selectedOption = select.options[select.selectedIndex];
             const busNumber = selectedOption?.dataset?.busNumber || "";
             const busName = selectedOption?.dataset?.busName || "";
-            const labelText = `${busNumber}${busName ? " - " + busName : ""}`;
+            currentLabel = `${busNumber}${busName ? " - " + busName : ""}`;
 
-            setStatus("Fetching live tracking...");
-            await updateSelectedBusTracking(busId, labelText);
+            setStatus("Fetching live tracking…", "info");
+            if (panel) panel.innerHTML = '<div class="muted">Loading live students…</div>';
+            await updateSelectedBusTracking(busId, currentLabel, true);
 
             // Refresh every 5 seconds for "live" updates.
             trackingInterval = setInterval(() => {
-                updateSelectedBusTracking(busId, labelText);
+                updateSelectedBusTracking(busId, currentLabel, false);
             }, 5000);
         });
     });
 </script>
-
 {% endblock %}

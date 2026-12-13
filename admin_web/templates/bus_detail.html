@@ -2,30 +2,31 @@
 
 {% block content %}
 
-
 <div class="bus-layout">
 
     <!-- LEFT COLUMN -->
     <div class="bus-left">
         <h2>Manage Bus</h2>
+        <p class="page-subtitle">Bus details, driver assignment and status.</p>
+
         <form method="POST"
-        action="{{ url_for('bus_bp.update_bus_route', bus_id=bus.id) }}"
-        class="detail-card"
-        enctype="multipart/form-data">
+              action="{{ url_for('bus_bp.update_bus_route', bus_id=bus.id) }}"
+              class="detail-card"
+              enctype="multipart/form-data">
 
             <div class="form-group">
-                <label>Name</label>
-                <input type="text" name="name" value="{{ bus.name }}">
+                <label for="busName">Name</label>
+                <input type="text" id="busName" name="name" value="{{ bus.name }}">
             </div>
 
             <div class="form-group">
-                <label>Bus Number</label>
-                <input type="text" name="bus_number" value="{{ bus.bus_number }}">
+                <label for="busNumber">Bus Number</label>
+                <input type="text" id="busNumber" name="bus_number" value="{{ bus.bus_number }}">
             </div>
 
             <div class="form-group">
-                <label>Student Limit</label>
-                <input type="number" name="student_limit" value="{{ bus.student_limit }}">
+                <label for="studentLimit">Student Limit</label>
+                <input type="number" id="studentLimit" name="student_limit" value="{{ bus.student_limit }}">
             </div>
 
             <div class="form-group">
@@ -33,7 +34,7 @@
 
                 {% if bus.permit_photo_base64 %}
                     <div class="permit-preview">
-                        <img src="{{ bus.permit_photo_base64 }}">
+                        <img src="{{ bus.permit_photo_base64 }}" alt="Bus permit">
                     </div>
                 {% endif %}
 
@@ -49,7 +50,6 @@
                 </div>
             </div>
 
-
             <div class="form-group driver-row">
                 <label>Assigned Driver</label>
 
@@ -61,7 +61,8 @@
 
                         <button type="button"
                                 class="unassign-btn"
-                                onclick="unassignDriver('{{ bus.id }}')">
+                                onclick="unassignDriver('{{ bus.id }}')"
+                                title="Unassign driver">
                             ✖
                         </button>
                     {% else %}
@@ -71,8 +72,6 @@
                     {% endif %}
                 </div>
             </div>
-
-
 
             <div class="form-group">
                 <label>Status</label>
@@ -85,24 +84,24 @@
 
             <button type="submit" class="update-btn">Update Bus</button>
         </form>
-        
+
         <div class="card-container">
-            <a href="#" class="module-card" onclick="toggleSection('students')">
-                View Students
+            <a href="#" class="module-card" onclick="toggleSection('students'); return false;">
+                👨‍🎓 View Students
             </a>
-            <a href="#" class="module-card" onclick="toggleSection('driver')">
-                Assign Driver
+            <a href="#" class="module-card" onclick="toggleSection('driver'); return false;">
+                👨‍✈️ Assign Driver
             </a>
         </div>
 
         <!-- 🔽 Dynamic Section Appears Here -->
-        <div id="busOptionContent" class="bus-option-content" style="display:none;">
-        </div>
+        <div id="busOptionContent" class="bus-option-content" style="display:none;"></div>
     </div>
 
     <!-- RIGHT COLUMN -->
     <div class="bus-right">
         <h2>Manage Route</h2>
+        <p class="page-subtitle">Click the map to add stops, drag markers to move them.</p>
 
         <div class="route-toggle">
             <button id="morningBtn" class="active" onclick="switchRoute('morning')">
@@ -149,6 +148,7 @@
 
 </div>
 
+{% endblock %}
 
 {% block scripts %}
 
@@ -169,7 +169,7 @@ document.querySelector('input[name="permit_photo"]')
                         .insertBefore(preview, event.target.parentNode);
         }
 
-        preview.innerHTML = `<img src="${e.target.result}">`;
+        preview.innerHTML = `<img src="${e.target.result}" alt="Bus permit">`;
     };
     reader.readAsDataURL(file);
 });
@@ -186,9 +186,14 @@ document.querySelector('input[name="permit_photo"]')
         })
         .then(res => res.json())
         .then(data => {
-            alert(data.message);
-            location.reload();
-        });
+            if (data.error) {
+                window.toastError(data.error);
+                return;
+            }
+            window.toastSuccess(data.message || "Driver unassigned.");
+            setTimeout(() => location.reload(), 700);
+        })
+        .catch(() => window.toastError("Failed to unassign driver."));
     }
 </script>
 
@@ -211,7 +216,6 @@ function toggleSection(type) {
         container.innerHTML = `
             <div class="option-body">
                 <h3>Students Assigned</h3>
-                <p>Student list will load here...</p>
                 <div id="studentsLoading" class="muted">Loading...</div>
                 <div id="studentsList" style="margin-top: 12px;"></div>
             </div>
@@ -228,16 +232,20 @@ function toggleSection(type) {
                 if (!list) return;
 
                 if (!students || students.length === 0) {
-                    list.innerHTML = `<p class="muted">No students assigned to this bus.</p>`;
+                    list.innerHTML = `
+                        <div class="empty-state">
+                            <span class="icon">🎓</span>
+                            <strong>No students assigned to this bus.</strong>
+                            Assign students from the Student module.
+                        </div>`;
                     return;
                 }
 
                 list.innerHTML = students.map(s => `
                     <a class="student-link"
-                       href="/admin/students/manage/${s.id}"
-                       style="display:block; text-decoration:none; color:inherit; padding:10px; border:1px solid #ddd; border-radius:10px; margin-bottom:8px;">
-                        <div style="font-weight:600;">${s.name || "Unnamed"}</div>
-                        <div style="opacity:0.8; font-size: 13px;">${s.admission_number || ""}</div>
+                       href="/admin/students/manage/${s.id}">
+                        <div class="cell-title">${window.escapeHtml(s.name || "Unnamed")}</div>
+                        <div class="muted" style="font-size: 13px;">${window.escapeHtml(s.admission_number || "")}</div>
                     </a>
                 `).join("");
             })
@@ -293,7 +301,7 @@ function toggleSection(type) {
             </div>
         `;
         loadDrivers();
-        
+
     }
 }
 
@@ -309,10 +317,14 @@ function loadDrivers() {
             drivers.forEach(driver => {
                 select.innerHTML += `
                     <option value="${driver.id}">
-                        ${driver.name} (${driver.phone})
+                        ${window.escapeHtml(driver.name)} (${window.escapeHtml(driver.phone || "")})
                     </option>
                 `;
             });
+        })
+        .catch(() => {
+            const select = document.getElementById("driverSelect");
+            if (select) select.innerHTML = '<option value="">Failed to load drivers</option>';
         });
 }
 
@@ -324,7 +336,7 @@ function addNewDriver() {
     const password = document.getElementById("newDriverPassword").value;
 
     if (!name || !phone || !email || !password) {
-        alert("Please fill all fields.");
+        window.showToast("Please fill all fields.", "warning");
         return;
     }
 
@@ -342,9 +354,16 @@ function addNewDriver() {
     })
     .then(res => res.json())
     .then(data => {
-        alert(data.message);
+        if (data.error) {
+            window.toastError(data.error);
+            return;
+        }
+        window.toastSuccess(data.message || "Driver added.");
+        ["newDriverName", "newDriverPhone", "newDriverEmail", "newDriverPassword"]
+            .forEach(id => document.getElementById(id).value = "");
         loadDrivers();  // refresh dropdown
-    });
+    })
+    .catch(() => window.toastError("Failed to add driver."));
 }
 
 function assignSelectedDriver() {
@@ -352,7 +371,7 @@ function assignSelectedDriver() {
     const driverId = document.getElementById("driverSelect").value;
 
     if (!driverId) {
-        alert("Please select a driver.");
+        window.showToast("Please select a driver.", "warning");
         return;
     }
 
@@ -367,9 +386,14 @@ function assignSelectedDriver() {
     })
     .then(res => res.json())
     .then(data => {
-        alert(data.message);
-        location.reload();
-    });
+        if (data.error) {
+            window.toastError(data.error);
+            return;
+        }
+        window.toastSuccess(data.message || "Driver assigned.");
+        setTimeout(() => location.reload(), 700);
+    })
+    .catch(() => window.toastError("Failed to assign driver."));
 }
 </script>
 
@@ -400,7 +424,7 @@ function assignSelectedDriver() {
     let eveningStops = [];
     let morningMap;
     let eveningMap;
-    
+
     function renderStopList(stopArray, listId) {
 
         const list = document.getElementById(listId);
@@ -689,7 +713,7 @@ function assignSelectedDriver() {
             const stops = type === "morning" ? morningStops : eveningStops;
 
             if (stops.length === 0) {
-                alert("Add at least one stop before saving.");
+                window.showToast("Add at least one stop before saving.", "warning");
                 return;
             }
 
@@ -698,7 +722,7 @@ function assignSelectedDriver() {
                 latitude: stop.latitude,
                 longitude: stop.longitude,
                 radius: stop.radius,
-                fee: stop.fee || 0   
+                fee: stop.fee || 0
             }));
 
             fetch(`/admin/buses/manage/{{ bus.id }}/save-route`, {
@@ -713,18 +737,21 @@ function assignSelectedDriver() {
             })
             .then(response => response.json())
             .then(data => {
-                alert(data.message || "Route saved successfully");
+                if (data.error) {
+                    window.toastError(data.error);
+                    return;
+                }
+                window.toastSuccess(data.message || "Route saved successfully");
             })
             .catch(error => {
                 console.error("Error:", error);
-                alert("Error saving route");
+                window.toastError("Error saving route");
             });
         };
 
     });
 
-    
+
 </script>
 {% endblock %}
 
-{% endblock %}

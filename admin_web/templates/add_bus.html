@@ -3,20 +3,30 @@
 {% block content %}
 
 <h2>Add Bus</h2>
+<p class="page-subtitle">Register a new bus, then add its morning and evening routes.</p>
 
 <form method="POST" action="/admin/buses/add" enctype="multipart/form-data" class="form-card">
 
-    <label>Bus Name</label>
-    <input type="text" name="name" required>
+    <div class="form-group">
+        <label for="busName">Bus Name</label>
+        <input type="text" id="busName" name="name" placeholder="e.g. Edapally Route" required>
+    </div>
 
-    <label>Bus Number</label>
-    <input type="text" name="bus_number" required>
+    <div class="form-group">
+        <label for="busNumber">Bus Number</label>
+        <input type="text" id="busNumber" name="bus_number" placeholder="e.g. KL-07-AB-1234" required>
+    </div>
 
-    <label>Student Limit</label>
-    <input type="number" name="student_limit" min="40" required>
+    <div class="form-group">
+        <label for="studentLimit">Student Limit</label>
+        <input type="number" id="studentLimit" name="student_limit" min="40" placeholder="e.g. 48" required>
+    </div>
 
-    <label>Bus Permit Image</label>
-    <input type="file" name="permit_photo" accept="image/*">
+    <div class="form-group">
+        <label for="permitPhoto">Bus Permit Image</label>
+        <input type="file" id="permitPhoto" name="permit_photo" accept="image/*">
+        <span class="permit-note">Optional — you can add or change it later from Manage.</span>
+    </div>
 
     <button type="submit">Add Bus</button>
 
